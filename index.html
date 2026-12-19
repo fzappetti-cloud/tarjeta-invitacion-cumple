@@ -208,6 +208,7 @@ textarea{min-height:80px;resize:vertical}
     <div class="total" id="totalBox" hidden><span>Personas que anotás</span><b id="totalNum">1</b></div>
     <p class="err" id="err" role="alert"></p>
     <button class="btn primary submit" type="submit" id="submitBtn">¡Me anoto! 🙌</button>
+    <p class="note" style="text-align:center;margin:10px 0 0">🔒 Tus datos solo los ve el anfitrión.</p>
   </form>
 </section>
 
@@ -224,6 +225,7 @@ textarea{min-height:80px;resize:vertical}
   <div class="big" aria-hidden="true">🎉</div>
   <h2 id="thanksTitle">¡Genial!</h2>
   <p id="thanksText"></p>
+  <div id="manualStep">
   <p><b>Último paso:</b> mandame este mensaje así te anoto.</p>
   <div class="msg" id="msgPreview"></div>
   <div class="btns">
@@ -231,6 +233,7 @@ textarea{min-height:80px;resize:vertical}
     <button class="btn" id="copyBtn" type="button">📋 Copiar mensaje</button>
   </div>
   <p class="ok" id="copyOk" role="status"></p>
+  </div>
   <p><button class="btn small" id="againBtn" type="button">Cargar otra respuesta</button></p>
 </section>
 </main>
@@ -268,16 +271,25 @@ textarea{min-height:80px;resize:vertical}
 .imp textarea{min-height:110px;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace}
 .confirmRow{display:inline-flex;gap:6px;align-items:center;font-size:14px}
 .note{font-size:14px;color:var(--muted)}
+body.remote .localOnly{display:none}
 </style>
 <section class="wrap panel" id="viewPanel" hidden>
   <div class="ptop">
     <div>
       <h2>Reporte de asistencia</h2>
-      <div class="note">Se actualiza solo a medida que cargás respuestas.</div>
+      <div class="note" id="syncNote"></div>
     </div>
-    <button class="btn small" id="backBtn" type="button">← Volver a la invitación</button>
+    <div class="tools" style="margin:0"><button class="btn small" id="refreshBtn" type="button">🔄 Actualizar</button><button class="btn small" id="backBtn" type="button">← Volver a la invitación</button></div>
   </div>
 
+  <div class="card" id="keyBox" hidden>
+    <h3 style="font-size:20px;color:var(--green);margin-bottom:6px">Entrá con tu clave</h3>
+    <p class="note" style="margin:0 0 10px">Es la clave (PANEL_KEY) que pusiste en el script de tu hoja de Google.</p>
+    <input type="password" id="keyInput" autocomplete="off" aria-label="Clave del anfitrión" placeholder="Tu clave">
+    <div class="tools"><button class="btn primary small" id="keyBtn" type="button">Entrar</button></div>
+    <p class="err" id="keyErr" role="alert"></p>
+  </div>
+  <div id="panelData">
   <div class="kpis" id="kpis"></div>
 
   <div class="charts">
@@ -303,7 +315,7 @@ textarea{min-height:80px;resize:vertical}
     <ul class="list" id="guestList"></ul>
   </div>
 
-  <div class="card imp" style="margin:0 0 18px">
+  <div class="card imp localOnly" style="margin:0 0 18px">
     <h3 style="font-size:20px;color:var(--green);margin-bottom:6px">Importar desde WhatsApp</h3>
     <p class="note" style="margin:0 0 10px">Copiá los mensajes que te fueron llegando (varios juntos está bien) y pegalos acá. El sistema lee la línea que empieza con <b>#CUMPLE</b> y suma cada respuesta una sola vez.</p>
     <textarea id="importText" placeholder="Pegá acá los mensajes recibidos…" aria-label="Mensajes de WhatsApp a importar"></textarea>
@@ -311,10 +323,11 @@ textarea{min-height:80px;resize:vertical}
     <p class="ok" id="importOk" role="status"></p>
   </div>
 
-  <div style="text-align:center">
+  <div class="localOnly" style="text-align:center">
     <span id="wipeBox"><button class="btn small danger" id="wipeBtn" type="button">Vaciar todas las respuestas</button></span>
     <p class="note" style="margin-top:14px">Los datos se guardan en este dispositivo y navegador. Para usarlos en otro lado, copiá el resumen o el CSV.</p>
   </div>
+</div>
 </section>
 
 <footer style="text-align:center;padding:26px 18px 40px;color:var(--muted);font-size:14px" id="footer">
@@ -332,7 +345,9 @@ const CONFIG = {
   fecha: "Sábado 23 de enero de 2027", // fecha del evento  (vacío = "a confirmar")
   hora: "",                      // ej: "14:00 hs"
   confirmarAntesDe: "",          // ej: "10 de enero"
-  whatsapp: ""                   // tu número con código de país, sin + ni espacios. Ej: "5493515551234"
+  whatsapp: "",                  // tu número con código de país, sin + ni espacios. Ej: "5493515551234"
+  backend: "",                   // dirección de la base de datos (la URL de Google Apps Script)
+  hoja: ""                       // (opcional) link de tu hoja de Google para abrirla desde el reporte
 };
 
 (function(){
@@ -342,6 +357,7 @@ const $ = id => document.getElementById(id);
 let mem = [];                    // respaldo si el navegador bloquea el almacenamiento
 let manualMode = false;
 let lastShown = null;
+let currentList = [];
 
 /* ---------- almacenamiento ---------- */
 function load(){
@@ -438,7 +454,8 @@ form.addEventListener("submit", e=>{
   r.id = uid(); r.ts = Date.now();
   const list = load(); list.push(r); save(list);
   lastShown = r;
-  if(manualMode){ manualMode = false; resetForm(); show("panel"); renderPanel(); flash($("panelOk"),"Respuesta de "+r.name+" agregada ✔"); return; }
+  if(CONFIG.backend) sendRemote(r);
+  if(manualMode){ manualMode = false; resetForm(); show("panel"); refreshPanel(1500); flash($("panelOk"),"Respuesta de "+r.name+" agregada ✔"); return; }
   showThanks(r);
 });
 
@@ -487,6 +504,8 @@ function showThanks(r){
     wa.href = "#"; wa.setAttribute("aria-disabled","true");
   }
   $("copyOk").textContent = CONFIG.whatsapp ? "" : "Copiá el mensaje y mandáselo a "+CONFIG.anfitrion+" por el chat que prefieras.";
+  $("manualStep").hidden = !!CONFIG.backend;
+  if(CONFIG.backend) $("thanksText").textContent += " Ya quedaste anotado/a.";
   show("thanks");
   if(going) confetti();
 }
@@ -511,10 +530,10 @@ function show(v){
   if(v==="panel") history.replaceState(null,"","#panel"); else if(location.hash==="#panel") history.replaceState(null,"","#");
   window.scrollTo(0,0);
 }
-$("hostLink").addEventListener("click", e=>{ e.preventDefault(); show("panel"); renderPanel(); });
+$("hostLink").addEventListener("click", e=>{ e.preventDefault(); show("panel"); refreshPanel(); });
 $("backBtn").addEventListener("click", ()=>{ manualMode=false; resetForm(); show("main"); });
 $("addManual").addEventListener("click", ()=>{ manualMode=true; resetForm(); show("main"); $("confirmar").scrollIntoView(); });
-addEventListener("hashchange", ()=>{ if(location.hash==="#panel"){ show("panel"); renderPanel(); } });
+addEventListener("hashchange", ()=>{ if(location.hash==="#panel"){ show("panel"); refreshPanel(); } });
 
 /* ---------- panel ---------- */
 function stats(list){
@@ -527,8 +546,9 @@ function stats(list){
 }
 function kpi(label, value, cls){ return el("div",{class:"kpi"+(cls?" "+cls:"")},[el("small",{text:label}),el("b",{text:String(value)})]); }
 
-function renderPanel(){
-  const list = load().slice().sort((a,b)=>b.ts-a.ts);
+function renderPanel(src){
+  currentList = src;
+  const list = src.slice().sort((a,b)=>b.ts-a.ts);
   const s = stats(list);
   const k = $("kpis"); k.replaceChildren(
     kpi("Personas confirmadas", s.people, "hot"),
@@ -596,7 +616,7 @@ function renderPanel(){
     askBtn.addEventListener("click",()=>{
       const yes = el("button",{class:"btn small danger",type:"button",text:"Sí, quitar"});
       const no = el("button",{class:"btn small",type:"button",text:"No"});
-      yes.addEventListener("click",()=>{ save(load().filter(x=>x.id!==r.id)); renderPanel(); });
+      yes.addEventListener("click",()=>removeGuest(r.id));
       no.addEventListener("click",()=>del.replaceChildren(askBtn));
       del.replaceChildren(el("span",{class:"confirmRow"},[document.createTextNode("¿Seguro? "),yes,no]));
     });
@@ -607,7 +627,7 @@ function renderPanel(){
 
 /* resumen y CSV */
 $("copySummary").addEventListener("click", async()=>{
-  const list = load(), s = stats(list);
+  const list = currentList, s = stats(list);
   const L = ["🎉 Resumen de asistencia al cumple",
     "Personas confirmadas: "+s.people+" ("+s.adults+" adultos + "+s.kids+" niños)",
     "Respuestas que van: "+s.yes+" ("+s.solos+" solos/as, "+s.acomp+" acompañados/as)",
@@ -620,7 +640,7 @@ $("copySummary").addEventListener("click", async()=>{
 $("copyCsv").addEventListener("click", async()=>{
   const q = v => '"'+String(v).replace(/"/g,'""')+'"';
   const rows = [["Nombre","Estado","Adultos acompañantes","Niños","Edades","Total personas","Comentario"].map(q).join(",")];
-  load().forEach(r=>rows.push([r.name,statusLabel(r.status),r.adults|0,r.kids|0,r.ages||"",total(r),r.note||""].map(q).join(",")));
+  currentList.forEach(r=>rows.push([r.name,statusLabel(r.status),r.adults|0,r.kids|0,r.ages||"",total(r),r.note||""].map(q).join(",")));
   const ok = await copyText(rows.join("\n")); flash($("panelOk"), ok?"CSV copiado ✔ Pegalo en Excel o Google Sheets":"No se pudo copiar.");
 });
 
@@ -642,7 +662,7 @@ $("importBtn").addEventListener("click", ()=>{
   if(added) save(list);
   $("importText").value = added||dup ? "" : txt;
   flash(out, added||dup||bad ? "Importadas: "+added+(dup?" · repetidas ignoradas: "+dup:"")+(bad?" · ilegibles: "+bad:"") : "No encontré ninguna línea #CUMPLE en el texto pegado.");
-  renderPanel();
+  refreshPanel();
 });
 
 /* vaciar */
@@ -651,13 +671,55 @@ function wipeIdle(){
   b.addEventListener("click",()=>{
     const yes = el("button",{class:"btn small danger",type:"button",text:"Sí, borrar todo"});
     const no = el("button",{class:"btn small",type:"button",text:"Cancelar"});
-    yes.addEventListener("click",()=>{ save([]); renderPanel(); wipeIdle(); });
+    yes.addEventListener("click",()=>{ save([]); refreshPanel(); wipeIdle(); });
     no.addEventListener("click",wipeIdle);
     $("wipeBox").replaceChildren(el("span",{class:"confirmRow"},[document.createTextNode("Esto no se puede deshacer. "),yes,no]));
   });
   $("wipeBox").replaceChildren(b);
 }
 wipeIdle();
+
+/* ---------- base de datos remota (Google Sheets) ---------- */
+const remote = () => !!CONFIG.backend;
+const getKey = () => { try{ return localStorage.getItem("cumple_key")||""; }catch(e){ return ""; } };
+const setKey = k => { try{ k ? localStorage.setItem("cumple_key",k) : localStorage.removeItem("cumple_key"); }catch(e){} };
+function sendRemote(r){
+  fetch(CONFIG.backend,{method:"POST",mode:"no-cors",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(Object.assign({action:"add"},r))})
+    .catch(()=>{ $("manualStep").hidden = false; $("copyOk").textContent = "No pude registrar tu respuesta online. Mandame este mensaje por favor."; });
+}
+async function fetchRemote(params){
+  const u = new URL(CONFIG.backend);
+  Object.keys(params).forEach(k=>u.searchParams.set(k,params[k]));
+  const res = await fetch(u.toString()); return res.json();
+}
+const norm = x => ({id:String(x.id),name:clean(x.name,60),status:["solo","acomp","no"].includes(x.status)?x.status:"no",adults:(x.adults|0),kids:(x.kids|0),ages:clean(x.ages,40),note:clean(x.note,200),ts:+x.ts||0});
+async function refreshPanel(delay){
+  document.body.classList.toggle("remote", remote());
+  if(!remote()){
+    $("keyBox").hidden = true; $("panelData").hidden = false;
+    $("syncNote").textContent = "Modo local: los datos se guardan solo en este dispositivo.";
+    renderPanel(load()); return;
+  }
+  const key = getKey();
+  if(!key){ $("keyBox").hidden = false; $("panelData").hidden = true; $("syncNote").textContent = ""; return; }
+  if(delay) await new Promise(r=>setTimeout(r,delay));
+  $("syncNote").textContent = "Actualizando…";
+  try{
+    const j = await fetchRemote({key:key});
+    if(!j.ok){ setKey(""); $("keyBox").hidden = false; $("panelData").hidden = true; $("keyErr").textContent = "La clave no es correcta."; $("syncNote").textContent = ""; return; }
+    $("keyBox").hidden = true; $("panelData").hidden = false;
+    renderPanel(j.rows.map(norm));
+    $("syncNote").textContent = "Base de datos conectada ✔ · actualizado "+new Date().toLocaleTimeString("es-AR",{hour:"2-digit",minute:"2-digit"});
+  }catch(e){ $("syncNote").textContent = "No pude conectar con la base de datos. Revisá tu conexión y tocá Actualizar."; }
+}
+function removeGuest(id){
+  if(remote()){ fetchRemote({key:getKey(),action:"delete",id:id}).then(()=>refreshPanel(),()=>refreshPanel()); }
+  else { save(load().filter(x=>x.id!==id)); refreshPanel(); }
+}
+$("keyBtn").addEventListener("click", ()=>{ $("keyErr").textContent=""; setKey($("keyInput").value.trim()); $("keyInput").value=""; refreshPanel(); });
+$("keyInput").addEventListener("keydown", e=>{ if(e.key==="Enter") $("keyBtn").click(); });
+$("refreshBtn").addEventListener("click", ()=>refreshPanel());
+setInterval(()=>{ if(!$("viewPanel").hidden && remote() && getKey()) refreshPanel(); }, 30000);
 
 /* ---------- confeti ---------- */
 function confetti(){
@@ -676,7 +738,7 @@ function confetti(){
 
 /* ---------- inicio ---------- */
 syncForm();
-if(location.hash==="#panel"){ show("panel"); renderPanel(); } else show("main");
+if(location.hash==="#panel"){ show("panel"); refreshPanel(); } else show("main");
 })();
 </script>
 </body>
