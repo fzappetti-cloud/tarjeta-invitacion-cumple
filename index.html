@@ -55,6 +55,14 @@ button,input,textarea{font:inherit;color:inherit}
 .hero{background:linear-gradient(rgba(10,25,60,.45),rgba(10,25,60,.72)),url(fondo-granja.jpg) center/cover;padding:30px 0 84px}
 .hero .bubbles{display:none}
 .card-img{display:block;width:100%;max-width:680px;margin:0 auto;border-radius:22px;border:5px solid #fff;box-shadow:0 18px 44px rgba(0,0,0,.45);transform:rotate(-1deg)}
+.cta-wrap{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:28px}
+.cta-wrap .cta{margin-top:0;animation:pulse 1.6s ease-in-out infinite}
+.pointer{font-size:44px;line-height:1;filter:drop-shadow(0 3px 6px rgba(0,0,0,.4));animation:nudgeR .8s ease-in-out infinite}
+.pointer.r{animation-name:nudgeL}
+@keyframes nudgeR{50%{transform:translateX(10px)}}
+@keyframes nudgeL{50%{transform:translateX(-10px)}}
+@keyframes pulse{50%{transform:scale(1.06)}}
+@media (max-width:380px){.pointer{font-size:34px}}
 .hero .chips{margin-top:26px}
 .hero .chip{color:#101a3a;font-family:"Lilita One",system-ui,sans-serif;font-weight:400;font-size:17px}
 .hero .cta{background:#f6c21d;color:#101a3a;font-family:"Lilita One",system-ui,sans-serif;font-weight:400;font-size:24px;padding:13px 38px;box-shadow:0 8px 22px rgba(0,0,0,.35)}
@@ -64,7 +72,7 @@ button,input,textarea{font:inherit;color:inherit}
     <h1 class="sr">¡Vení a mi cumple de 50!</h1>
     <img class="card-img" src="tarjeta-invitacion.jpg" alt="Tarjeta de invitación: un pastor alemán con gorro y lentes brinda con una copa. Dice: Cumple de mis 50. Parezco un viejo lobo, pero no lo soy. Medio siglo y todavía con batería.">
     <div class="chips" id="heroChips"></div>
-    <a class="cta" href="#confirmar">¡Me prendo!</a>
+    <div class="cta-wrap"><span class="pointer" aria-hidden="true">👉</span><a class="cta" href="#confirmar">¡Me prendo!</a><span class="pointer r" aria-hidden="true">👈</span></div>
   </div>
 </header>
 
